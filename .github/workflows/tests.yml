@@ -77,6 +77,7 @@ jobs:
           cache: npm
       # See the comment on the vitest job's install step.
       - run: npm install
+      - run: npm run db:generate
       - run: npm run db:deploy
       - run: npm run db:seed
       - name: Production build (blocking)
