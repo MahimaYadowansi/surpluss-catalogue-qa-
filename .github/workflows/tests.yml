@@ -1,0 +1,117 @@
+# Runs on every pull request and on pushes to main.
+#
+# What blocks a merge and what only warns (see WRITEUP.md, "Bonus: CI"):
+#   BLOCK  Vitest (unit + real-database integration), production build, API tests
+#   WARN   browser journey on pull requests (blocks on main), lint and typecheck
+#
+# Bug tests are marked as expected failures ([BUG-n]), so these jobs pass today.
+# When a bug is fixed, its test reports "expected to fail but passed" and the job
+# goes red until the marker is removed in the same pull request as the fix.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/catalogue
+  DIRECT_URL: postgresql://postgres:postgres@localhost:5432/catalogue
+  AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+  NEXTAUTH_URL: http://localhost:3001
+  APP_URL: http://localhost:3001
+
+jobs:
+  vitest:
+    name: Unit and integration (blocking)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: catalogue
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:deploy
+      - run: npm run db:seed
+      - run: npx vitest run
+
+  playwright:
+    name: API and browser tests against a production build
+    needs: vitest
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: catalogue
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The server is started below; Playwright must not start `next dev`.
+      PLAYWRIGHT_SKIP_WEBSERVER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run db:deploy
+      - run: npm run db:seed
+      - name: Production build (blocking)
+        run: npm run build
+      - name: Start the production server
+        run: npm run start > server.log 2>&1 &
+      - name: Wait until the app answers
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:3001/api/health && exit 0
+            sleep 2
+          done
+          cat server.log
+          exit 1
+      - run: npx playwright install --with-deps chromium
+      - name: API tests (blocking)
+        run: npm run test:api
+      - name: Browser journey (warns on pull requests, blocks on main)
+        run: npm run test:e2e
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+      - name: Keep the report and traces when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            server.log
+          retention-days: 7
+
+  quality:
+    name: Lint and typecheck (warn only)
+    runs-on: ubuntu-latest
+    # Not yet known to be clean on this codebase, so it reports without blocking.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
