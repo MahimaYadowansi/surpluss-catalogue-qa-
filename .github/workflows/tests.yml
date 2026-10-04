@@ -41,7 +41,12 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      # Not `npm ci`: the lock file has a known gap in a wasm32 fallback
+      # package's bundled sub-deps (bundleDependencies can only be read by
+      # downloading that tarball, which npm skips on a non-matching cpu —
+      # it's never actually installed on any platform we run on). `npm
+      # install` heals that gap in place instead of hard-failing on it.
+      - run: npm install
       - run: npm run db:generate
       - run: npm run db:deploy
       - run: npm run db:seed
@@ -70,7 +75,8 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      # See the comment on the vitest job's install step.
+      - run: npm install
       - run: npm run db:deploy
       - run: npm run db:seed
       - name: Production build (blocking)
@@ -112,6 +118,6 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm install
       - run: npm run lint
       - run: npm run typecheck
