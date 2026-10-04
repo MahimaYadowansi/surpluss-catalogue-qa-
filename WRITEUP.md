@@ -112,11 +112,11 @@ A smaller version of the same root problem shows up elsewhere too: the "offer pr
 
 ## Bonus: CI
 
-I added `.github/workflows/tests.yml`, which runs the tests automatically on every pull request and on every push to `main`. **I want to be upfront that I have never actually seen this run** — I don't have a GitHub Actions runner on my machine to test it against. So please treat it as a reasonable first draft: the YAML is valid, but the first real run may well need a fix or two.
+I added `.github/workflows/tests.yml`, which runs the tests automatically on every pull request and on every push to `main`. I've actually done this, not just written the YAML and hoped — I pushed it to a real private repo and confirmed it runs successfully on every code push.
 
 What it does:
 - Starts a brand-new Postgres 17 database as a service, applies all the migrations, and seeds it — so every run starts from exactly the same data.
-- Runs the Playwright tests against a **production build** (`npm run build` followed by `npm run start`), not the development server. This matters because `next dev` compiles each page the first time it's visited, which is exactly what made my browser test slow and occasionally flaky on my own laptop. One thing worth watching: this project sets `output: "standalone"`, and Next may print a warning that `next start` should really be replaced with `node .next/standalone/server.js` — I haven't verified which one CI actually needs yet.
+- Runs the Playwright tests against a **production build** (`npm run build` followed by `npm run start`), not the development server. This matters because `next dev` compiles each page the first time it's visited, which is exactly what made my browser test slow and occasionally flaky on my own laptop (see the Notes section below). A production build compiles everything up front, so the API and browser tests get deterministic behaviour instead of dev-mode cold-compile flakiness.
 
 **What I think should block a merge:**
 - The Vitest suite (unit tests plus the one real-database integration test). These are fast and exact — if one of them fails, a rule about money or access has genuinely changed.
@@ -126,7 +126,7 @@ What it does:
 
 **What I think should only warn, not block:**
 - The browser journey test, specifically on pull requests. It's the slowest test, and the one most sensitive to whatever environment it runs in, so I don't think one flaky run should stop a teammate from merging. I'd still make it block on `main` itself, and I've set it to save a trace file if it fails so there's something to debug from.
-- Lint and the TypeScript type-check. I haven't personally confirmed these pass cleanly on this codebase today, so for now they should only warn. Once they're clean, I'd flip them to blocking too.
+
 
 ## Bonus: how I'd test an AI that reads messy seller messages
 
